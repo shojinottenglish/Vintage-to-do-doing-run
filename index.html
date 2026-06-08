@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Word Runner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #f1f5f9; font-family: 'Inter', sans-serif; touch-action: none; }
+        #game-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; }
+        
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(5, 5, 16, 0.9); backdrop-filter: blur(5px);
+            transition: opacity 0.3s;
+        }
+        
+        .hidden { opacity: 0; pointer-events: none !important; display: none !important; }
+        
+        .neon-text {
+            color: #fff;
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #0ff, 0 0 40px #0ff, 0 0 80px #0ff;
+        }
+        
+        .neon-btn {
+            background: transparent;
+            color: #0ff;
+            border: 2px solid #0ff;
+            box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+            width: 100%;
+            max-width: 300px;
+        }
+        .neon-btn:hover, .neon-btn:active {
+            background: #0ff; color: #000;
+            box-shadow: 0 0 20px #0ff, inset 0 0 20px #0ff;
+        }
+
+        .neon-btn-pink {
+            background: transparent;
+            color: #f0f;
+            border: 2px solid #f0f;
+            box-shadow: 0 0 10px #f0f, inset 0 0 10px #f0f;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+        }
+        .neon-btn-pink:hover, .neon-btn-pink:active {
+            background: #f0f; color: #000;
+            box-shadow: 0 0 20px #f0f, inset 0 0 20px #f0f;
+        }
+
+        #hud {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; padding: 20px; padding-bottom: 6vh;
+            display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+
+        .english-prompt {
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #0ff;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+            border-radius: 10px;
+            padding: 15px 20px;
+            font-size: 20px;
+            font-weight: bold;
+            color: white;
+            text-align: center;
+            width: 90%;
+            max-width: 800px;
+            white-space: pre-wrap;
+        }
+
+        #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #heal-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 255, 100, 0.4);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #speedup-text {
+            position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 48px; font-weight: 900; color: #ffeb3b;
+            text-shadow: 0 0 20px #ff9800;
+            opacity: 0; transition: opacity 0.3s;
+            z-index: 20; pointer-events: none;
+        }
+
+        /* 復習リスト用スタイル */
+        .review-list {
+            max-height: 40vh;
+            overflow-y: auto;
+            width: 90%;
+            max-width: 600px;
+            background: rgba(10, 5, 20, 0.85);
+            border: 2px solid #f0f;
+            box-shadow: 0 0 15px rgba(255, 0, 255, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 25px;
+            text-align: left;
+            pointer-events: auto; /* スクロール可能に */
+        }
+        
+        .review-list::-webkit-scrollbar { width: 8px; }
+        .review-list::-webkit-scrollbar-track { background: rgba(0,0,0,0.5); border-radius: 4px; }
+        .review-list::-webkit-scrollbar-thumb { background: #f0f; border-radius: 4px; }
+
+        .review-item {
+            border-bottom: 1px dashed #555;
+            padding: 12px 0;
+        }
+        .review-item:last-child { border-bottom: none; }
+        .review-en { font-weight: bold; color: #0ff; font-size: 1.1rem; line-height: 1.4; }
+        .review-jp { color: #ffeb3b; font-size: 1.1rem; font-weight: bold; margin-top: 6px; }
+        .review-header { color: #f0f; font-weight: 900; text-align: center; border-bottom: 2px solid #f0f; padding-bottom: 8px; margin-bottom: 10px; font-size: 1.3rem;}
+
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="damage-overlay"></div>
+    <div id="heal-overlay"></div>
+    <div id="speedup-text">SPEED UP! ⚡</div>
+    
+    <div id="ui-layer">
+        <div id="hud" class="hidden">
+            <div class="flex justify-between w-full px-4 max-w-4xl">
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-pink-500 shadow-[0_0_10px_#f0f]">
+                    Lives: <span id="lives-display" class="text-pink-400">❤️❤️❤️</span>
+                </div>
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-cyan-500 shadow-[0_0_10px_#0ff]">
+                    <span id="score-display">0</span> / <span id="max-score-display">0</span>
+                </div>
+            </div>
+            <div class="english-prompt" id="en-prompt">
+                Question Text
+            </div>
+        </div>
+
+        <div id="screen-menu" class="screen">
+            <h1 class="text-5xl md:text-7xl font-black neon-text mb-4 text-center">WORD<br>RUNNER</h1>
+            <p class="text-white mb-6 text-center px-4 font-bold text-sm md:text-base max-w-2xl">
+                迫りくる選択肢の壁をぶち破れ！<br><br>
+                <span class="text-yellow-400">※たまに「すべて不正解」の壁が来ます。<br>その時は上にスワイプしてジャンプ回避！</span><br><br>
+                <span class="text-cyan-400">⚡5問正解ごとにスピードアップ！⚡</span><br>
+                <span class="text-pink-400">❤️ピンチの時は回復アイテムが1.5秒だけ出現！（1プレイ2回まで）</span>
+            </p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2 w-full max-w-2xl px-4 justify-items-center">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('PART1')">Part 1 (Q1-23)</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('PART2')">Part 2 (Q24-46)</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('PART3')">Part 3 (Q47-69)</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('PART4')">Part 4 (Q70-91)</button>
+            </div>
+        </div>
+
+        <div id="screen-gameover" class="screen hidden pointer-events-auto">
+            <h2 class="text-6xl font-black text-red-500 mb-2 mt-4" style="text-shadow: 0 0 20px red;">GAME OVER</h2>
+            <p class="text-white mb-4 text-xl font-bold">ライフがなくなりました...</p>
+            
+            <div id="gameover-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame(gameState.currentCategory)">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+
+        <div id="screen-victory" class="screen hidden pointer-events-auto">
+            <h2 class="text-5xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 to-yellow-600 mb-2 mt-4" style="filter: drop-shadow(0 0 15px rgba(255,215,0,0.6));">YOU DID IT!</h2>
+            <p class="text-cyan-100 text-xl mb-4 font-bold" id="victory-text">全問連続クリア達成！</p>
+            
+            <div id="victory-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame(gameState.currentCategory)">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 4択問題データ ---
+        const QUESTIONS_DATA = {
+          "PART1": [
+            { id: "Q01", text: "When I had dinner with Tom, I got angry at (   ) on his cell phone throughout the meal.", opts: ["he talking", "he talks", "he talked", "his talking"], ans: 3 },
+            { id: "Q02", text: "The language (   ) in New Zealand is mainly English.", opts: ["be spoken", "speaking", "be speaking", "spoken"], ans: 3 },
+            { id: "Q03", text: "(   ) cars, I've got an environmentally-friendly one.", opts: ["To be spoken", "Talking to", "Speaking of", "To talk"], ans: 2 },
+            { id: "Q04", text: "この課題は遅くとも水曜日には提出してください。\nThis assignment is (   ) latest.", opts: ["to be submitted by Wednesday at the", "be submitted by Wednesday at the", "to submit by Wednesday at the", "submitted by Wednesday to the"], ans: 0 },
+            { id: "Q05", text: "He was very happy (   ) the news.", opts: ["to hear", "hearing of", "to hearing", "heard"], ans: 0 },
+            { id: "Q06", text: "The president of the company announced today that a new store is (   ) next year.", opts: ["building", "to be building", "to be built", "built"], ans: 2 },
+            { id: "Q07", text: "She didn't mean to make him feel like (   ).", opts: ["cried", "to cry", "cry", "crying"], ans: 3 },
+            { id: "Q08", text: "(   ) the joke before, I didn't find it funny the second time.", opts: ["Hearing", "Hear", "Heard", "Having heard"], ans: 3 },
+            { id: "Q09", text: "母親は、スージーが一人で家にいるのは危険だと反対した。\nHer mother objected that it is (   ) own.", opts: ["dangerous for Susie to stay home on her", "dangerous Susie to stay home on her", "dangerous for Susie stay home on her", "danger for Susie to stay home on her"], ans: 0 },
+            { id: "Q10", text: "This question is (   ) that one.", opts: ["more difficult to answer than", "difficult to answer more than", "more difficult answering than", "difficult answering more than"], ans: 0 },
+            { id: "Q11", text: "Caesar entered the town (   ) that the enemy had already fled.", opts: ["only to be found", "only to find", "of finding", "found"], ans: 1 },
+            { id: "Q12", text: "She did not object (   ) late at night.", opts: ["my working", "to my working", "to me work", "me work"], ans: 1 },
+            { id: "Q13", text: "I was glad to see birds (   ) in the blue sky.", opts: ["to fly high", "highly fly", "flying high", "were highly flying"], ans: 2 },
+            { id: "Q14", text: "母語と大きく異なる外国語を学ぶことは容易ではない。\nIt's (   ) which is very different from your own language.", opts: ["not easy to learn a foreign language", "no easy to learn a foreign language", "not easily to learn a foreign language", "not easy learning foreign language"], ans: 0 },
+            { id: "Q15", text: "私は人前で話すのには不慣れです。\nI'm (   ).", opts: ["not accustomed to speaking in public", "not accustomed to speak in public", "not accustomed speaking in public", "no accustomed to speaking in public"], ans: 0 },
+            { id: "Q16", text: "バッグを失くしたんだが、さらに悪いことにその中にお金がすべて入っていたんだ。\nI lost my bag, and (   ) matters worse it had all my money in it.", opts: ["to make", "making", "make", "made"], ans: 0 },
+            { id: "Q17", text: "He is fond of (   ) soccer.", opts: ["play", "playing", "played", "to play"], ans: 1 },
+            { id: "Q18", text: "Yesterday a friend of mine (   ) in China came to Tokyo to attend a meeting.", opts: ["lived", "lives", "living", "to live"], ans: 2 },
+            { id: "Q19", text: "(   ) your love of the outdoors, I am really surprised that you decided to live in the city rather than in the countryside.", opts: ["Considerable", "Considered", "Considering", "Considerate"], ans: 2 },
+            { id: "Q20", text: "手紙を封筒に入れて投函してくれさえすればよいのだ。\n(   ) letter in an envelope and mail it.", opts: ["All you have to do is put the", "All you have to do is putting the", "All you have to do are put the", "All to do is put the"], ans: 0 },
+            { id: "Q21", text: "I had no difficulty in making myself (   ) in English when I went to America last summer.", opts: ["understand", "understanding", "understood", "to understand"], ans: 2 },
+            { id: "Q22", text: "Last night I heard my sister (   ) with you on the phone.", opts: ["talk", "talks", "be talking", "to talk"], ans: 0 },
+            { id: "Q23", text: "There is (   ) when John will show up.", opts: ["no telling", "not telling", "telling not", "not to tell"], ans: 0 }
+          ],
+          "PART2": [
+            { id: "Q24", text: "(   ) how to study, the students decided to visit their advisor in his office.", opts: ["To not knowing", "Not to knowing", "Not knowing", "Knowing not to"], ans: 2 },
+            { id: "Q25", text: "彼女は子どもたちにボートの近くで泳がないように注意した。\nShe (   ) the boats.", opts: ["warned the children not to swim near", "warned the children to not swim near", "warned to the children not to swim near", "warned the children not swimming near"], ans: 0 },
+            { id: "Q26", text: "We thought (   ) but he accomplished it successfully.", opts: ["he must have been crazy to try such a dangerous jump", "he must be crazy to try such a dangerous jump", "he must have been crazy trying such a dangerous jump", "he must have crazy to try such a dangerous jump"], ans: 0 },
+            { id: "Q27", text: "His grandfather lived (   ) ninety-two and was the head of the company for many years.", opts: ["to be", "being", "till he would be", "for being"], ans: 0 },
+            { id: "Q28", text: "She is not used to (   ) formal letters.", opts: ["write", "writing", "written", "writes"], ans: 1 },
+            { id: "Q29", text: "You should keep the door (   ) at all times.", opts: ["lock", "locking", "locked", "to lock"], ans: 2 },
+            { id: "Q30", text: "その計画をいつ始めるかもっと真剣に議論すべきだ。\n(   ) discussed more seriously.", opts: ["When to start the project should be", "When start the project should be", "When to starting the project should be", "When the project to start should be"], ans: 0 },
+            { id: "Q31", text: "彼女にそれをするなと言ってもむだである。\nIt is (   ) it.", opts: ["no use telling her not to do", "useless telling her not to do", "no use to tell her not to do", "no use telling her to not do"], ans: 0 },
+            { id: "Q32", text: "(   ), health is more important than wealth.", opts: ["Needless to say", "No need to say", "Not to say", "Without saying"], ans: 0 },
+            { id: "Q33", text: "To (   ) the truth, I still haven't finished my homework.", opts: ["mention", "say", "tell", "speak"], ans: 2 },
+            { id: "Q34", text: "\"Do you know that Chris had a skiing accident?\" \"Yes. He has a (   ) leg, but I think he'll be OK.\"", opts: ["break", "broken", "breaking", "broke"], ans: 1 },
+            { id: "Q35", text: "All things (   ), we have done a good job.", opts: ["considered", "considering", "consider", "to consider"], ans: 0 },
+            { id: "Q36", text: "時勢に遅れないように、新聞に毎日、目を通すようにしている。\nI make it a rule to read the newspapers every day (   ) the times.", opts: ["so as not to fall behind", "so not as to fall behind", "not to fall behind so as", "so as to not fall behind"], ans: 0 },
+            { id: "Q37", text: "As you know, Microsoft developed a computer operating system (   ) Windows.", opts: ["calling", "called", "to call", "calls"], ans: 1 },
+            { id: "Q38", text: "I'm going to study harder (   ) pass my exams in June.", opts: ["in order that", "for to", "so to", "in order to"], ans: 3 },
+            { id: "Q39", text: "They are very busy (   ) their homework, aren't they?", opts: ["to doing", "to do", "being done", "doing"], ans: 3 },
+            { id: "Q40", text: "(   ) exactly the same job, he understands my situation better.", opts: ["Doing as", "Doing", "For doing", "That we are doing"], ans: 1 },
+            { id: "Q41", text: "あひるの子は成長して美しい白鳥になった。\nThe duckling (   ) a beautiful swan.", opts: ["has grown up to be", "has grown up being", "grew up to being", "has grown up to"], ans: 0 },
+            { id: "Q42", text: "雲の向こうから光がさしている。\n(   ) the clouds.", opts: ["There is light coming from behind", "There is light coming behind from", "Light is coming there from behind", "There comes light from behind"], ans: 0 },
+            { id: "Q43", text: "Mary is easy (   ).", opts: ["to work", "to work with you", "to work with her", "to work with"], ans: 3 },
+            { id: "Q44", text: "There is no point (   ) an expensive personal computer if you never use it.", opts: ["in having", "to have", "for having", "with having"], ans: 0 },
+            { id: "Q45", text: "I am sorry to have kept you (   ).", opts: ["waiting", "waited", "wait", "to wait"], ans: 0 },
+            { id: "Q46", text: "私の将来の目標は高校で英語を教えることです。\nMy future goal (   ).", opts: ["is to teach English at high school", "is teach English at high school", "is teaching English at high school", "to teach English at high school is"], ans: 0 }
+          ],
+          "PART3": [
+            { id: "Q47", text: "彼は20年前に有名な俳優だったことを誇りにしている。\nHe (   ).", opts: ["is proud of having been a well-known actor 20 years ago", "is proud to be a well-known actor 20 years ago", "is proud of being a well-known actor 20 years ago", "is proud having been a well-known actor 20 years ago"], ans: 0 },
+            { id: "Q48", text: "They made me read a newspaper every day. \n= I (   ) read a newspaper every day.", opts: ["was made to", "was made", "made to", "am made to"], ans: 0 },
+            { id: "Q49", text: "Strange (   ), I didn't really enjoy the musical.", opts: ["say", "saying", "to say", "said"], ans: 2 },
+            { id: "Q50", text: "Don't make any noise near the (   ) baby.", opts: ["sleeping", "sleeper", "sleep", "slept"], ans: 0 },
+            { id: "Q51", text: "(   ) from the airplane, the lake looks like a huge doughnut.", opts: ["Seeing", "Seen", "Having seen", "See"], ans: 1 },
+            { id: "Q52", text: "この家は私たちが住めるだけの広さがある。\nThis house is (   ).", opts: ["large enough for us to live in", "large enough for us to live", "enough large for us to live in", "large enough us to live in"], ans: 0 },
+            { id: "Q53", text: "I look forward (   ) you in Japan sometime soon.", opts: ["to seeing", "to see", "seeing", "to be seeing"], ans: 0 },
+            { id: "Q54", text: "The girl was so kind (   ) me to the station.", opts: ["in order to take", "that it takes", "for taking", "as to take"], ans: 3 },
+            { id: "Q55", text: "People often have great (   ) my handwriting.", opts: ["trouble reading", "trouble to read", "reading to trouble", "reading trouble"], ans: 0 },
+            { id: "Q56", text: "I couldn't make myself (   ) because the room was terribly noisy.", opts: ["heard", "to hear", "hear", "hearing"], ans: 0 },
+            { id: "Q57", text: "彼は目を覚ますと、見知らぬ人々に囲まれているのに気づいた。\nHe (   ).", opts: ["awoke to find himself surrounded by strange people", "awoke finding himself surrounded by strange people", "awoke to find him surrounded by strange people", "awoke to finding himself surrounded by strange people"], ans: 0 },
+            { id: "Q58", text: "喫煙が健康に悪いことは言うまでもない。\nIt (   ) one's health.", opts: ["goes without saying that smoking is bad for", "goes without saying smoking is bad for", "goes without saying that smoking bad for", "goes without say that smoking is bad for"], ans: 0 },
+            { id: "Q59", text: "It was careless (   ) her front door unlocked all last night.", opts: ["of her to leave", "of her leave", "for her to leave", "for her leaving"], ans: 0 },
+            { id: "Q60", text: "The line is dead. There is no use (   ) to use the phone.", opts: ["have to try", "trying", "be trying", "to try"], ans: 1 },
+            { id: "Q61", text: "Please remain (   ) for a couple of minutes.", opts: ["in seat", "seating", "seated", "to seat"], ans: 2 },
+            { id: "Q62", text: "The thief was taken away with his (   ) behind his back.", opts: ["tying hands", "hands tying", "hands tied", "tied hands"], ans: 2 },
+            { id: "Q63", text: "彼女の表情から、彼女は子ども扱いされるのが嫌いなのだとわかる。\nHer expression shows that she (   ).", opts: ["dislikes being treated like a child", "dislikes to be treated like a child", "dislikes treating like a child", "dislikes being treating like a child"], ans: 0 },
+            { id: "Q64", text: "They are so rich that they can travel abroad every year by ship.\n= They are rich (   ) travel abroad every year by ship.", opts: ["enough to", "so as to", "enough that", "to enough"], ans: 0 },
+            { id: "Q65", text: "The food was delicious, (   ) the wine. The guests must have enjoyed the party.", opts: ["as far as", "to say nothing of", "on behalf of", "the less"], ans: 1 },
+            { id: "Q66", text: "(   ) trying to make a decision, it is important to keep a proper sense of priority.", opts: ["At", "During", "In", "By"], ans: 2 },
+            { id: "Q67", text: "There (   ) no available information on the crime, the police asked the mass media for cooperation.", opts: ["is", "seems", "having", "being"], ans: 3 },
+            { id: "Q68", text: "この問題は複雑で、私はどこから手をつけたらよいかわからない。\nThis problem (   ) know where to start.", opts: ["is too complex for me to", "is complex enough for me to", "is too complex to me for", "is so complex for me to"], ans: 0 },
+            { id: "Q69", text: "The key (   ) anywhere.", opts: ["was not to be found", "was to not be found", "not was to be found", "was not to find"], ans: 0 }
+          ],
+          "PART4": [
+            { id: "Q70", text: "The boy turned on his father's computer, though he had been told (   ).", opts: ["not to", "to not", "to do not", "not do it"], ans: 0 },
+            { id: "Q71", text: "What do you say (   ) tennis on Sunday?", opts: ["about play", "to play", "to playing", "for playing"], ans: 2 },
+            { id: "Q72", text: "Though he had tried to run away secretly, he was (   ) out of the house.", opts: ["seeing coming", "seen coming", "seeing to come", "seen come"], ans: 1 },
+            { id: "Q73", text: "子どもはみんな、遊び相手をしてくれるペットが必要だ。\nEvery kid (   ).", opts: ["should have a pet to play with", "should have a pet to play", "should has a pet to play with", "should have a pet playing with"], ans: 0 },
+            { id: "Q74", text: "彼は学生の質問すべてに答えるのに苦労した。\nHe (   ) asked by the students.", opts: ["had difficulty answering all the questions", "had difficulty to answer all the questions", "had difficulty answer all the questions", "had difficult answering all the questions"], ans: 0 },
+            { id: "Q75", text: "You should go to Tokyo Dome (   ) a baseball game.", opts: ["to seeing", "with seeing", "to see", "see"], ans: 2 },
+            { id: "Q76", text: "I am ashamed (   ) kind to the old woman on the train.", opts: ["of not having been", "not of having been", "of having not been", "of having been not"], ans: 0 },
+            { id: "Q77", text: "There was an expensive watch (   ) in the locker room.", opts: ["left", "to be leaving", "leaving", "to have left"], ans: 0 },
+            { id: "Q78", text: "With summer (   ), medical experts have made recommendations to prevent sunburn.", opts: ["is approaching", "has approached", "approaching", "approaches"], ans: 2 },
+            { id: "Q79", text: "そのバスに乗り遅れると30分待つことになる。\n(   ) an hour.", opts: ["Missing the bus means waiting for half", "Miss the bus means waiting for half", "Missing the bus mean waiting for half", "Missing the bus means to wait half"], ans: 0 },
+            { id: "Q80", text: "It seems that she went back to her hometown yesterday.\n= She seems (   ) back to her hometown yesterday.", opts: ["to have gone", "to go", "having gone", "that she went"], ans: 0 },
+            { id: "Q81", text: "If you (   ) your dream, you must study much harder.", opts: ["are to realize", "are realizing", "would be realize", "are realized"], ans: 0 },
+            { id: "Q82", text: "(   ), she smiled quietly to herself.", opts: ["With the news hearing", "To hearing the news", "Of hearing the news", "On hearing the news"], ans: 3 },
+            { id: "Q83", text: "(   ) the night before, the road was muddy.", opts: ["It being rained", "It having rained", "Having been rained", "Having rained"], ans: 1 },
+            { id: "Q84", text: "彼女はあまりかんしゃくを起こさないほうがよいでしょう。\nIt would be better (   ) so often.", opts: ["for her not to lose her temper", "for her to not lose her temper", "her not to lose her temper", "for her not losing her temper"], ans: 0 },
+            { id: "Q85", text: "This guidebook makes (   ).", opts: ["it easier for us to decide which countries to visit", "easier for us to decide which countries to visit", "it easy for us decide which countries to visit", "it easier us to decide which countries to visit"], ans: 0 },
+            { id: "Q86", text: "I'm not sure whether we'll be able to buy the house, but we hope (   ).", opts: ["that", "it", "to", "do"], ans: 2 },
+            { id: "Q87", text: "When it comes (   ), John is definitely the best in class.", opts: ["for run", "to run", "for running", "to running"], ans: 3 },
+            { id: "Q88", text: "I saw the injured schoolboys (   ) to the hospital.", opts: ["carried", "carrying", "be carried", "to be carried"], ans: 0 },
+            { id: "Q89", text: "レースの終盤になって、彼はとてもスピードを保てそうもないことに気づいた。\nAs he approached the end of the race, he (   ).", opts: ["found it hard to maintain his speed", "found hard to maintain his speed", "found it hardly to maintain his speed", "found it hard maintaining his speed"], ans: 0 },
+            { id: "Q90", text: "私はいつも宿題をするのに2時間を費やす。\nI usually (   ).", opts: ["spend two hours doing my homework", "spend two hours to do my homework", "spend two hours do my homework", "take two hours doing my homework"], ans: 0 },
+            { id: "Q91", text: "It is said that nobody knew the truth.\n= (   ).", opts: ["Nobody is said to have known the truth.", "Nobody is said to know the truth.", "Nobody was said to have known the truth.", "Nobody are said to know the truth."], ans: 0 }
+          ]
+        };
+
+        const gameState = {
+            status: 'menu', 
+            currentCategory: '',
+            score: 0,
+            lives: 3,
+            maxQuestions: 0,
+            currentQuestions: [],
+            questionIndex: 0,
+            mistakes: [], 
+            
+            // 3D/Action State
+            playerLane: 1, // 0:Left, 1:Center, 2:Right
+            correctLane: 1,
+            currentIsAllWrong: false, // 全て不正解ギミック
+            
+            walls: [], 
+            wallZ: -300, 
+            wallPassed: false, 
+            baseSpeed: 80, 
+            speedMultiplier: 1.0,
+            
+            playerY: 0,
+            isJumping: false,
+            jumpVelocity: 0,
+            
+            // アイテム関連
+            itemActive: false,
+            itemTimer: 0, 
+            itemLane: 0,
+            itemIsHigh: false,
+            healItemSpawnCount: 0,
+
+            damageTimer: 0, // ダメージ後の点滅タイマー
+
+            lanePositions: [-30, 0, 30] // 3レーンの幅を広げて壁をさらに大きくする
+        };
+        // --- Three.js Setup ---
+        let scene, camera, renderer, clock;
+        let playerMesh, gridHelper, itemMesh;
+
+        // 画面の横幅に合わせてカメラの視野角を計算する関数
+        function calculateFov(aspect) {
+            const tanX = 1.8; // レーンを広げた分、視野角（カメラの画角）を広げる
+            const tanY = tanX / aspect;
+            let fov = 2 * Math.atan(tanY) * (180 / Math.PI);
+            return Math.min(Math.max(fov, 60), 140);
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('game-container');
+            
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0xf1f5f9, 0.003); 
+
+            const aspect = window.innerWidth / window.innerHeight;
+            const fov = calculateFov(aspect);
+            camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 1000);
+            camera.position.set(0, 28, 60); 
+            camera.lookAt(0, 10, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+            dirLight.position.set(0, 50, 50);
+            scene.add(dirLight);
+
+            // Player (Image Sprite)
+            playerMesh = new THREE.Group();
+            
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.crossOrigin = "Anonymous"; // CORS（セキュリティ制限）回避設定
+            
+            // GitHubのRaw画像URL（直接読み込み用）
+            const playerImgUrl = 'https://raw.githubusercontent.com/shojinottenglish/smiling-anime/main/%E3%81%93%E3%81%AE%E3%81%BE%E3%81%BE%E3%81%A7_%E9%A1%94%E3%81%A0%E3%81%91%E7%AC%91%E9%A1%94%E3%81%AB%E3%81%97%E3%81%88t_202606081049-removebg-preview.png';
+            const playerTexture = textureLoader.load(playerImgUrl);
+            
+            // 画像のアスペクト比に合わせたサイズ設定（視野を広げた分、ランナーもさらに拡大）
+            const playerGeo = new THREE.PlaneGeometry(21.6, 27); 
+            const playerMaterial = new THREE.MeshBasicMaterial({ 
+                map: playerTexture, 
+                transparent: true, 
+                alphaTest: 0.5, // 透過部分を綺麗に抜く処理
+                side: THREE.DoubleSide
+            });
+            
+            const spritePlane = new THREE.Mesh(playerGeo, playerMaterial);
+            spritePlane.position.y = 13.5; 
+            // カメラが斜め上から見下ろしているため、板が真っ直ぐ見えるように奥へ少し傾ける
+            spritePlane.rotation.x = -0.2;
+            
+            playerMesh.add(spritePlane);
+            playerMesh.userData.sprite = spritePlane;
+
+            playerMesh.position.set(0, 0, 30);
+            scene.add(playerMesh);
+
+            gridHelper = new THREE.GridHelper(400, 40, 0x00aaff, 0xcbd5e1);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            const itemGeo = new THREE.OctahedronGeometry(5);
+            const itemMat = new THREE.MeshStandardMaterial({
+                color: 0xff33aa,
+                emissive: 0xff0055,
+                emissiveIntensity: 0.8,
+                wireframe: true
+            });
+            itemMesh = new THREE.Mesh(itemGeo, itemMat);
+
+            window.addEventListener('resize', onWindowResize);
+            setupInput();
+            
+            animate();
+        }
+
+        function createTextTexture(text) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 740; // 横長の比率に変更
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = 'rgba(20, 15, 30, 0.98)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.strokeStyle = '#0ff';
+            ctx.lineWidth = 16; // 文字のスペースを最大限確保
+            ctx.strokeRect(8, 8, canvas.width-16, canvas.height-16);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            ctx.shadowColor = '#000000';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 5;
+            ctx.shadowOffsetY = 5;
+
+            ctx.lineWidth = 8;
+            ctx.strokeStyle = '#000000';
+            ctx.fillStyle = '#ffffff';
+
+            function drawTextWithOutline(txt, x, y) {
+                ctx.strokeText(txt, x, y);
+                ctx.fillText(txt, x, y);
+            }
+
+            // 枠内に収まる最大フォントサイズを動的に計算して極限まで巨大化
+            let fontSize = 350; 
+            let lines = [];
+            
+            while (fontSize > 30) {
+                ctx.font = `900 ${fontSize}px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif`;
+                
+                const words = text.split(' ');
+                lines = [];
+                let currentLine = words[0] || '';
+                
+                for (let i = 1; i < words.length; i++) {
+                    const word = words[i];
+                    const width = ctx.measureText(currentLine + " " + word).width;
+                    if (width < canvas.width - 60) { // 左右の余白を限界まで削る
+                        currentLine += " " + word;
+                    } else {
+                        lines.push(currentLine);
+                        currentLine = word;
+                    }
+                }
+                if (currentLine) lines.push(currentLine);
+                
+                const totalHeight = lines.length * (fontSize * 1.15); // 行間を詰める
+                
+                let maxWidth = 0;
+                for (let line of lines) {
+                    const w = ctx.measureText(line).width;
+                    if (w > maxWidth) maxWidth = w;
+                }
+                
+                if (maxWidth < canvas.width - 30 && totalHeight < canvas.height - 30) {
+                    break; // キャンバスに収まればこのフォントサイズを採用
+                }
+                
+                fontSize -= 10; 
+            }
+
+            // 垂直方向の中央揃えになるように開始Y座標を計算
+            const lineHeight = fontSize * 1.15;
+            const startY = canvas.height / 2 - (lines.length - 1) * lineHeight / 2;
+            
+            for (let i = 0; i < lines.length; i++) {
+                drawTextWithOutline(lines[i], canvas.width/2, startY + i * lineHeight);
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.generateMipmaps = false;
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            
+            return texture;
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function spawnNextQuestion() {
+            gameState.walls.forEach(mesh => scene.remove(mesh));
+            gameState.walls = [];
+            gameState.wallPassed = false;
+
+            if (gameState.questionIndex >= gameState.maxQuestions) {
+                triggerVictory();
+                return;
+            }
+
+            const currentQ = gameState.currentQuestions[gameState.questionIndex];
+            
+            // 問題文の表示（問題番号を削除）
+            let promptHtml = currentQ.text;
+            document.getElementById('en-prompt').innerHTML = promptHtml;
+            
+            // ジャンプギミック（約25%の確率で全て不正解の壁）
+            gameState.currentIsAllWrong = Math.random() < 0.25;
+            
+            let options = [];
+            let correctOptText = currentQ.opts[currentQ.ans];
+            let wrongOptsTexts = currentQ.opts.filter((_, idx) => idx !== currentQ.ans);
+
+            if (gameState.currentIsAllWrong) {
+                options = [
+                    { text: wrongOptsTexts[0], isCorrect: false },
+                    { text: wrongOptsTexts[1], isCorrect: false },
+                    { text: wrongOptsTexts[2], isCorrect: false }
+                ];
+                shuffle(options);
+                gameState.correctLane = -1; // 正解なし
+            } else {
+                shuffle(wrongOptsTexts);
+                options = [
+                    { text: correctOptText, isCorrect: true },
+                    { text: wrongOptsTexts[0], isCorrect: false },
+                    { text: wrongOptsTexts[1], isCorrect: false }
+                ];
+                shuffle(options);
+                gameState.correctLane = options.findIndex(o => o.isCorrect);
+            }
+
+            // 3つの壁を生成（文字をさらに大きく見せるために横長に拡大）
+            const wallGeo = new THREE.PlaneGeometry(29, 21);
+            
+            for (let i = 0; i < 3; i++) {
+                const opt = options[i];
+                const tex = createTextTexture(opt.text); 
+                const mat = new THREE.MeshBasicMaterial({ 
+                    map: tex, transparent: true, side: THREE.DoubleSide
+                });
+                
+                const wall = new THREE.Mesh(wallGeo, mat);
+                wall.position.set(gameState.lanePositions[i], 14, -300); // 壁の高さに合わせてY座標を調整
+                scene.add(wall);
+                gameState.walls.push(wall);
+            }
+
+            gameState.wallZ = -300;
+            gameState.speedMultiplier = 1.0;
+
+            if (gameState.lives === 1 && !gameState.itemActive && gameState.healItemSpawnCount < 2) {
+                gameState.healItemSpawnCount++;
+                gameState.itemActive = true;
+                gameState.itemTimer = 1.5; 
+                gameState.itemLane = Math.floor(Math.random() * 3);
+                gameState.itemIsHigh = Math.random() > 0.5;
+                
+                itemMesh.position.set(
+                    gameState.lanePositions[gameState.itemLane],
+                    gameState.itemIsHigh ? 18 : 6, 
+                    30 
+                );
+                scene.add(itemMesh);
+            }
+        }
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+        
+        function setupInput() {
+            document.addEventListener('touchmove', (e) => {
+                if (gameState.status === 'playing') e.preventDefault();
+            }, {passive: false});
+
+            window.addEventListener('touchstart', (e) => {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, {passive: false});
+
+            window.addEventListener('touchend', (e) => {
+                if (gameState.status !== 'playing') return;
+                const touchEndX = e.changedTouches[0].clientX;
+                const touchEndY = e.changedTouches[0].clientY;
+                
+                const diffX = touchEndX - touchStartX;
+                const diffY = touchEndY - touchStartY;
+                
+                if (Math.abs(diffX) > Math.abs(diffY)) {
+                    if (diffX > 40) {
+                        gameState.playerLane = Math.min(2, gameState.playerLane + 1); 
+                    } else if (diffX < -40) {
+                        gameState.playerLane = Math.max(0, gameState.playerLane - 1); 
+                    }
+                } else {
+                    if (diffY < -40 && !gameState.isJumping) {
+                        jump(); 
+                    }
+                }
+            }, {passive: false});
+
+            window.addEventListener('keydown', (e) => {
+                if (gameState.status !== 'playing') return;
+                if (e.key === 'ArrowLeft') {
+                    gameState.playerLane = Math.max(0, gameState.playerLane - 1);
+                } else if (e.key === 'ArrowRight') {
+                    gameState.playerLane = Math.min(2, gameState.playerLane + 1);
+                } else if (e.key === 'ArrowUp' && !gameState.isJumping) {
+                    jump();
+                }
+            });
+        }
+
+        function jump() {
+            gameState.isJumping = true;
+            gameState.jumpVelocity = 150; 
+        }
+
+        function damageEffect() {
+            const overlay = document.getElementById('damage-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+            
+            camera.position.x += (Math.random() - 0.5) * 8;
+            camera.position.y += (Math.random() - 0.5) * 8;
+        }
+
+        function healEffect() {
+            const overlay = document.getElementById('heal-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+        }
+
+        function speedUpEffect() {
+            const el = document.getElementById('speedup-text');
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 1500);
+        }
+
+        function populateReviewList(containerId) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = ''; 
+
+            if (gameState.mistakes.length === 0) {
+                container.innerHTML = '<p class="text-center text-yellow-300 font-bold py-4 text-xl">全問正解！完璧です！✨</p>';
+                return;
+            }
+
+            let html = '<div class="review-header">間違えた問題の復習</div>';
+            gameState.mistakes.forEach(m => {
+                const correctOpt = m.opts[m.ans];
+                html += `
+                    <div class="review-item">
+                        <div class="review-en text-sm">${m.text.replace(/\n/g, '<br>')}</div>
+                        <div class="review-jp mt-1">正解: ${correctOpt}</div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if (gameState.status === 'playing') {
+                const targetX = gameState.lanePositions[gameState.playerLane];
+                playerMesh.position.x += (targetX - playerMesh.position.x) * 15 * delta;
+                
+                if (gameState.isJumping) {
+                    gameState.playerY += gameState.jumpVelocity * delta;
+                    gameState.jumpVelocity -= 250 * delta; 
+                    
+                    if (gameState.playerY <= 0) {
+                        gameState.playerY = 0;
+                        gameState.isJumping = false;
+                        gameState.jumpVelocity = 0;
+                    }
+                }
+                playerMesh.position.y = gameState.playerY;
+                
+                const time = clock.getElapsedTime();
+                
+                if (!gameState.isJumping) {
+                    // アニメーションをスピードに依存せず、一定のゆっくりした速度に変更
+                    const animSpeed = 4; 
+                    const swing = Math.sin(time * animSpeed); 
+                    const bounce = Math.abs(Math.sin(time * animSpeed)); 
+                    
+                    // 揺れ幅とバウンドを小さく
+                    playerMesh.userData.sprite.rotation.z = swing * 0.03;
+                    playerMesh.userData.sprite.position.y = 13.5 + bounce * 0.8;
+                } else {
+                    // ジャンプ中は固定
+                    playerMesh.userData.sprite.rotation.z = 0;
+                    playerMesh.userData.sprite.position.y = 13.5;
+                }
+
+                // ダメージ時のキャラクター点滅処理 (2秒間)
+                if (gameState.damageTimer > 0) {
+                    gameState.damageTimer -= delta;
+                    // 細かい間隔で表示・非表示を切り替えて点滅させる
+                    playerMesh.visible = Math.floor(gameState.damageTimer * 15) % 2 === 0;
+                    
+                    if (gameState.damageTimer <= 0) {
+                        playerMesh.visible = true; // 終了時に確実に表示させる
+                    }
+                }
+
+                camera.position.x += (0 - camera.position.x) * 5 * delta;
+                camera.position.y += (28 + (gameState.playerY * 0.5) - camera.position.y) * 5 * delta; 
+
+                const moveDist = (gameState.baseSpeed * gameState.speedMultiplier) * delta;
+                gridHelper.position.z += moveDist;
+                if (gridHelper.position.z > 40) gridHelper.position.z = 0;
+
+                gameState.wallZ += moveDist;
+                gameState.walls.forEach(wall => {
+                    wall.position.z = gameState.wallZ;
+                });
+
+                if (gameState.itemActive) {
+                    gameState.itemTimer -= delta;
+                    itemMesh.rotation.y += 5 * delta;
+                    itemMesh.rotation.x += 3 * delta;
+                    const bounceScale = 1.0 + Math.sin(gameState.itemTimer * 10) * 0.2;
+                    itemMesh.scale.set(bounceScale, bounceScale, bounceScale);
+
+                    if (gameState.playerLane === gameState.itemLane) {
+                        const isPlayerJumping = gameState.playerY > 8;
+                        if (gameState.itemIsHigh === isPlayerJumping) {
+                            gameState.lives++;
+                            updateLivesUI();
+                            healEffect();
+                            scene.remove(itemMesh);
+                            gameState.itemActive = false;
+                        }
+                    }
+
+                    if (gameState.itemActive && gameState.itemTimer <= 0) {
+                        scene.remove(itemMesh);
+                        gameState.itemActive = false;
+                    }
+                }
+
+                if (gameState.wallZ > 28 && !gameState.wallPassed) {
+                    gameState.wallPassed = true;
+                    let success = false;
+                    const currentQ = gameState.currentQuestions[gameState.questionIndex];
+
+                    if (gameState.currentIsAllWrong) {
+                        if (gameState.isJumping && gameState.playerY > 10) {
+                            success = true;
+                        }
+                    } else {
+                        if (gameState.playerLane === gameState.correctLane && !gameState.isJumping) {
+                            success = true;
+                        }
+                    }
+
+                    if (success) {
+                        gameState.score++;
+                        document.getElementById('score-display').innerText = gameState.score;
+                        
+                        if (gameState.score > 0 && gameState.score % 5 === 0) {
+                            gameState.baseSpeed *= 1.1;
+                            speedUpEffect();
+                        }
+
+                        gameState.speedMultiplier = 3.0; 
+                        
+                        if (!gameState.currentIsAllWrong) {
+                           gameState.walls.forEach(w => w.visible = false);
+                        }
+                        
+                        gameState.questionIndex++;
+                        setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 200);
+                        
+                    } else {
+                        if (!gameState.mistakes.find(m => m.id === currentQ.id)) {
+                            gameState.mistakes.push(currentQ);
+                        }
+
+                        gameState.lives--;
+                        updateLivesUI();
+                        damageEffect();
+                        gameState.damageTimer = 2.0; // 2秒間点滅させる
+                        
+                        if (gameState.lives <= 0) {
+                            triggerGameOver();
+                        } else {
+                            gameState.questionIndex++;
+                            setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 400);
+                        }
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+            if(screenId) document.getElementById(screenId).classList.remove('hidden');
+        }
+
+        function updateLivesUI() {
+            let hearts = '';
+            for(let i=0; i<3; i++) hearts += (i < gameState.lives) ? '❤️' : '🖤';
+            document.getElementById('lives-display').innerText = hearts;
+        }
+
+        function startGame(category) {
+            gameState.status = 'playing';
+            gameState.currentCategory = category;
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.questionIndex = 0;
+            gameState.baseSpeed = 40; // 初期スピードを半分の40に設定
+            gameState.mistakes = []; 
+            gameState.playerLane = 1; 
+            gameState.playerY = 0;
+            gameState.isJumping = false;
+            gameState.healItemSpawnCount = 0;
+            gameState.damageTimer = 0; // タイマーリセット
+            
+            if (playerMesh) playerMesh.visible = true; // キャラクターを確実に表示
+            
+            if (gameState.itemActive) {
+                scene.remove(itemMesh);
+                gameState.itemActive = false;
+            }
+            
+            let categoryQuestions = [...QUESTIONS_DATA[category]];
+            let shuffled = shuffle(categoryQuestions);
+            gameState.currentQuestions = shuffled;
+            gameState.maxQuestions = shuffled.length;
+            
+            document.getElementById('score-display').innerText = '0';
+            document.getElementById('max-score-display').innerText = gameState.maxQuestions;
+            document.getElementById('victory-text').innerText = `全問連続クリア達成！`;
+            updateLivesUI();
+            
+            showScreen(null); 
+            document.getElementById('hud').classList.remove('hidden');
+            
+            spawnNextQuestion();
+        }
+
+        function triggerGameOver() {
+            gameState.status = 'gameover';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('gameover-review');
+            showScreen('screen-gameover');
+        }
+
+        function triggerVictory() {
+            gameState.status = 'victory';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('victory-review');
+            showScreen('screen-victory');
+        }
+
+        function onWindowResize() {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.aspect = aspect;
+            camera.fov = calculateFov(aspect);
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        initThreeJS();
+    </script>
+</body>
+</html>
